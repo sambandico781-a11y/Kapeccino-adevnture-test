@@ -10,7 +10,7 @@ namespace Kapeccino_test;
 
 public sealed class MainForm : Form
 {
-    private readonly LoyaltyStore _store = new();
+    private readonly LoyaltyStore _store;
     private LoyaltyAccount? _currentUser;
     private LoyaltyAccount? _activeLoyaltyCard;
 
@@ -53,8 +53,14 @@ public sealed class MainForm : Form
     private readonly DataGridView _milestonesGrid = new();
     private readonly DataGridView _activityGrid = new();
 
-    public MainForm()
+    public MainForm(LoyaltyStore store, LoyaltyAccount currentUser)
     {
+        _store = store;
+        _currentUser = currentUser;
+        _activeLoyaltyCard = currentUser.Role == UserRole.Customer
+            ? currentUser
+            : null;
+
         Text = "Kapeccino's Adventure — Loyalty & Milestone System";
         MinimumSize = new Size(760, 560);
         Size = new Size(1060, 740);
@@ -68,7 +74,9 @@ public sealed class MainForm : Form
         BuildMilestoneView();
         BuildAdminView();
 
-        ShowView("login");
+        _sessionLabel.Text = $"Signed in: {currentUser.DisplayName} ({currentUser.Role})";
+
+        ShowView(currentUser.Role == UserRole.Customer ? "milestone" : "admin");
     }
 
     private void BuildShell()
@@ -85,14 +93,14 @@ public sealed class MainForm : Form
         var navLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 5,
+            ColumnCount = 4,
             RowCount = 1
         };
         navLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         navLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         navLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         navLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        navLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+      
 
         _brandLabel.Text = "☕ KAPECCINO'S ADVENTURE";
         _brandLabel.Font = new Font("Segoe UI", 13.5f, FontStyle.Bold);
@@ -107,15 +115,14 @@ public sealed class MainForm : Form
         _sessionLabel.Anchor = AnchorStyles.Left | AnchorStyles.None;
         _sessionLabel.Margin = new Padding(14, 0, 0, 0);
 
-        ConfigureNavButton(_navLoginBtn, "1. Log In / Sign In", () => ShowView("login"));
+
         ConfigureNavButton(_navMilestoneBtn, "2. Milestone & Rewards", () => ShowView("milestone"));
         ConfigureNavButton(_navAdminBtn, "3. Admin Control", () => ShowView("admin"));
 
         navLayout.Controls.Add(_brandLabel, 0, 0);
         navLayout.Controls.Add(_sessionLabel, 1, 0);
-        navLayout.Controls.Add(_navLoginBtn, 2, 0);
-        navLayout.Controls.Add(_navMilestoneBtn, 3, 0);
-        navLayout.Controls.Add(_navAdminBtn, 4, 0);
+        navLayout.Controls.Add(_navMilestoneBtn, 2, 0);
+        navLayout.Controls.Add(_navAdminBtn, 3, 0);
 
         _topBar.Controls.Add(navLayout);
 
@@ -636,12 +643,21 @@ public sealed class MainForm : Form
         RefreshAdminView();
     }
 
-    private void ShowView(string viewName)
+    private void ShowView(string viewName)  //Gi replace nako first if statement para ma check if admin or staff lang maka access sa admin view
     {
-        if (viewName == "admin" && _currentUser is null)
+        if (viewName == "admin" &&
+    (_currentUser == null ||
+     (_currentUser.Role != UserRole.Staff &&
+      _currentUser.Role != UserRole.Admin)))
         {
-            _loginStatusLabel.Text = "Please log in as Staff or Admin to open Admin Control.";
-            viewName = "login";
+            MessageBox.Show(
+                "Only Staff or Admin can access this page.",
+                "Access Denied",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning
+            );
+
+            viewName = "milestone";
         }
 
         _loginView.Visible = viewName == "login";

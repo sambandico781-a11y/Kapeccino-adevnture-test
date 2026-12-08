@@ -7,6 +7,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.Run(new MainForm());
+        
+        
+        Application.Run(new LoginForm(new LoyaltyStore()));
     }
 }
