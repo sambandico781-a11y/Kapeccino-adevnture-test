@@ -1,10 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-
-using System.Drawing.Drawing2D;
 
 namespace Kapeccino_test;
 
@@ -50,88 +50,131 @@ internal static class CafeTheme
         bool isClaimed,
         string? milestoneBadge)
     {
+        if (bounds.Width <= 4 || bounds.Height <= 4)
+        {
+            return;
+        }
+
+        var prevSmoothing = g.SmoothingMode;
+        var prevClip = g.Clip;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.SetClip(bounds);
 
-        int cx = bounds.X + bounds.Width / 2;
-        int cy = bounds.Y + bounds.Height / 2;
-        float outerRadius = Math.Min(bounds.Width, bounds.Height) * 0.45f;
-        float innerRadius = outerRadius * 0.84f;
-        const int scallops = 14;
-
-        using var path = new GraphicsPath();
-        int totalPoints = scallops * 2;
-        var pts = new PointF[totalPoints];
-
-        for (int i = 0; i < totalPoints; i++)
+        try
         {
-            double angle = (Math.PI * 2.0 * i) / totalPoints - Math.PI / 2.0;
-            float r = (i % 2 == 0) ? outerRadius : innerRadius;
-            pts[i] = new PointF(cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));
+            int cx = bounds.X + bounds.Width / 2;
+            int cy = bounds.Y + bounds.Height / 2;
+            float minDim = Math.Min(bounds.Width, bounds.Height);
+            float outerRadius = Math.Max(6f, minDim * 0.45f);
+            float innerRadius = outerRadius * 0.84f;
+            const int scallops = 14;
+
+            using var path = new GraphicsPath();
+            int totalPoints = scallops * 2;
+            var pts = new PointF[totalPoints];
+
+            for (int i = 0; i < totalPoints; i++)
+            {
+                double angle = (Math.PI * 2.0 * i) / totalPoints - Math.PI / 2.0;
+                float r = (i % 2 == 0) ? outerRadius : innerRadius;
+                pts[i] = new PointF(cx + (float)(Math.Cos(angle) * r), cy + (float)(Math.Sin(angle) * r));
+            }
+
+            path.AddClosedCurve(pts, 0.55f);
+
+            Color fillColor = isStamped
+                ? (isMilestone ? UnlockedGold : Caramel)
+                : (isMilestone ? CaramelSoft : CardSurface);
+
+            Color borderColor = isClaimed
+                ? ClaimedSage
+                : (isMilestone ? RibbonRed : Espresso);
+
+            float borderWidth = Math.Clamp(minDim * 0.032f, 1.2f, isMilestone ? 2.4f : 1.8f);
+
+            using (var fillBrush = new SolidBrush(fillColor))
+            using (var borderPen = new Pen(borderColor, borderWidth))
+            {
+                g.FillPath(fillBrush, path);
+                g.DrawPath(borderPen, path);
+            }
+
+            bool hasBadge = !string.IsNullOrWhiteSpace(milestoneBadge) && minDim >= 26f;
+            float numSize = Math.Clamp(outerRadius * 0.34f, 6.5f, 13f);
+            using var numberFont = new Font("Segoe UI", numSize, FontStyle.Bold);
+            using var textBrush = new SolidBrush(isStamped ? Color.White : Espresso);
+            using var centerFormat = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap
+            };
+
+            string label = isStamped ? $"✓ {slotNumber}" : slotNumber.ToString();
+            var numRect = hasBadge
+                ? new RectangleF(bounds.X + 2, bounds.Y + 2, bounds.Width - 4, bounds.Height * 0.52f)
+                : new RectangleF(bounds.X + 2, bounds.Y + 2, bounds.Width - 4, bounds.Height - 4);
+
+            g.DrawString(label, numberFont, textBrush, numRect, centerFormat);
+
+            if (hasBadge)
+            {
+                float badgeSize = Math.Clamp(outerRadius * 0.2f, 5.5f, 9.5f);
+                using var badgeFont = new Font("Segoe UI", badgeSize, FontStyle.Bold);
+                using var badgeBrush = new SolidBrush(isStamped ? Color.White : RibbonRed);
+                var badgeRect = new RectangleF(
+                    bounds.X + 2,
+                    bounds.Y + bounds.Height * 0.50f,
+                    bounds.Width - 4,
+                    bounds.Height * 0.42f);
+
+                g.DrawString(milestoneBadge, badgeFont, badgeBrush, badgeRect, centerFormat);
+            }
         }
-
-        path.AddClosedCurve(pts, 0.55f);
-
-        Color fillColor = isStamped
-            ? (isMilestone ? UnlockedGold : Caramel)
-            : (isMilestone ? CaramelSoft : CardSurface);
-
-        Color borderColor = isClaimed
-            ? ClaimedSage
-            : (isMilestone ? RibbonRed : Espresso);
-
-        using (var fillBrush = new SolidBrush(fillColor))
-        using (var borderPen = new Pen(borderColor, isMilestone ? 2.4f : 1.8f))
+        finally
         {
-            g.FillPath(fillBrush, path);
-            g.DrawPath(borderPen, path);
-        }
-
-        using var numberFont = new Font("Segoe UI", Math.Max(8.5f, outerRadius * 0.36f), FontStyle.Bold);
-        using var textBrush = new SolidBrush(isStamped ? Color.White : Espresso);
-
-        string label = isStamped ? $"✓ {slotNumber}" : slotNumber.ToString();
-        var size = g.MeasureString(label, numberFont);
-        float textY = string.IsNullOrWhiteSpace(milestoneBadge)
-            ? cy - size.Height / 2f
-            : cy - size.Height * 0.72f;
-
-        g.DrawString(label, numberFont, textBrush, cx - size.Width / 2f, textY);
-
-        if (!string.IsNullOrWhiteSpace(milestoneBadge))
-        {
-            using var badgeFont = new Font("Segoe UI", Math.Max(6.5f, outerRadius * 0.21f), FontStyle.Bold);
-            using var badgeBrush = new SolidBrush(isStamped ? Color.White : RibbonRed);
-            var badgeSize = g.MeasureString(milestoneBadge, badgeFont);
-            g.DrawString(
-                milestoneBadge,
-                badgeFont,
-                badgeBrush,
-                cx - badgeSize.Width / 2f,
-                cy + size.Height * 0.12f);
+            g.Clip = prevClip;
+            g.SmoothingMode = prevSmoothing;
         }
     }
 
     public static void DrawRibbonBanner(Graphics g, Rectangle bounds, string text)
     {
+        if (bounds.Width <= 8 || bounds.Height <= 8)
+        {
+            return;
+        }
+
+        var prevSmoothing = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var brush = new SolidBrush(RibbonRed);
-        using var borderPen = new Pen(Espresso, 1.5f);
-        using var font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-        using var textBrush = new SolidBrush(Color.White);
 
-        var rect = new Rectangle(bounds.X + 4, bounds.Y + 4, Math.Max(20, bounds.Width - 8), Math.Max(18, bounds.Height - 8));
-        using var path = new GraphicsPath();
-        path.AddRectangle(rect);
+        try
+        {
+            using var brush = new SolidBrush(RibbonRed);
+            using var borderPen = new Pen(Espresso, 1.5f);
+            using var font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            using var textBrush = new SolidBrush(Color.White);
+            using var format = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
+                FormatFlags = StringFormatFlags.NoWrap
+            };
 
-        g.FillPath(brush, path);
-        g.DrawPath(borderPen, path);
+            var rect = new Rectangle(bounds.X + 4, bounds.Y + 4, Math.Max(20, bounds.Width - 8), Math.Max(18, bounds.Height - 8));
+            using var path = new GraphicsPath();
+            path.AddRectangle(rect);
 
-        var textSize = g.MeasureString(text, font);
-        g.DrawString(
-            text,
-            font,
-            textBrush,
-            rect.X + (rect.Width - textSize.Width) / 2f,
-            rect.Y + (rect.Height - textSize.Height) / 2f);
+            g.FillPath(brush, path);
+            g.DrawPath(borderPen, path);
+
+            g.DrawString(text, font, textBrush, rect, format);
+        }
+        finally
+        {
+            g.SmoothingMode = prevSmoothing;
+        }
     }
 }
