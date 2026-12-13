@@ -94,7 +94,7 @@ public sealed class LoyaltyStore
                 },
                 new()
                 {
-                    Username = "barista",
+                    Username = "staff",
                     DisplayName = "Camille (Staff)",
                     PinOrPassword = "staff",
                     Role = UserRole.Staff,

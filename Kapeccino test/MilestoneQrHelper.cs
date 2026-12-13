@@ -1,5 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -28,7 +32,7 @@ namespace Kapeccino_test
         public string MilestoneBaseUrl { get; set; }
         public int QrSizePixels { get; set; } = 220;
 
-        public MilestoneQrHelper(string milestoneBaseUrl, HttpClient sharedHttpClient = null)
+        public MilestoneQrHelper(string milestoneBaseUrl, HttpClient? sharedHttpClient = null)
         {
             MilestoneBaseUrl = milestoneBaseUrl ?? string.Empty;
             _ownsHttpClient = sharedHttpClient == null;
@@ -60,6 +64,42 @@ namespace Kapeccino_test
             return $"{baseUrl}{separator}id={encodedId}";
         }
 
+        public string BuildMilestoneUrl(string customerId, int stamps)
+        {
+            string baseMilestoneUrl = BuildMilestoneUrl(customerId);
+            if (string.IsNullOrWhiteSpace(baseMilestoneUrl))
+            {
+                return string.Empty;
+            }
+
+            int safeStamps = ClampStamps(stamps);
+            string separator = baseMilestoneUrl.Contains("?") ? "&" : "?";
+            return $"{baseMilestoneUrl}{separator}stamps={safeStamps}";
+        }
+
+        public string BuildMilestoneUrl(string customerId, int stamps, IEnumerable<int>? claimedSlots)
+        {
+            string baseMilestoneUrl = BuildMilestoneUrl(customerId, stamps);
+            if (string.IsNullOrWhiteSpace(baseMilestoneUrl) || claimedSlots is null)
+            {
+                return baseMilestoneUrl;
+            }
+
+            string claimedCsv = string.Join(",",
+                claimedSlots
+                    .Where(slot => slot >= 1 && slot <= 20)
+                    .Distinct()
+                    .OrderBy(slot => slot));
+
+            if (string.IsNullOrWhiteSpace(claimedCsv))
+            {
+                return baseMilestoneUrl;
+            }
+
+            string separator = baseMilestoneUrl.Contains("?") ? "&" : "?";
+            return $"{baseMilestoneUrl}{separator}claimed={Uri.EscapeDataString(claimedCsv)}";
+        }
+
         public string BuildQrImageUrl(string milestoneUrl)
         {
             if (string.IsNullOrWhiteSpace(milestoneUrl))
@@ -70,6 +110,42 @@ namespace Kapeccino_test
             int size = QrSizePixels < 80 ? 80 : QrSizePixels;
             string encodedTarget = Uri.EscapeDataString(milestoneUrl);
             return $"https://api.qrserver.com/v1/create-qr-code/?size={size}x{size}&data={encodedTarget}";
+        }
+
+        public Bitmap GenerateQrBitmap(string milestoneUrl)
+        {
+            int size = QrSizePixels < 80 ? 80 : QrSizePixels;
+            string qrImageUrl = BuildQrImageUrl(milestoneUrl);
+
+            if (!string.IsNullOrWhiteSpace(qrImageUrl))
+            {
+                try
+                {
+                    byte[] imageBytes = _httpClient.GetByteArrayAsync(qrImageUrl).GetAwaiter().GetResult();
+                    using var ms = new MemoryStream(imageBytes);
+                    using var downloaded = Image.FromStream(ms);
+                    return new Bitmap(downloaded);
+                }
+                catch
+                {
+                    // Fall back to a local placeholder bitmap when offline or unavailable
+                }
+            }
+
+            var fallback = new Bitmap(size, size);
+            using var g = Graphics.FromImage(fallback);
+            g.Clear(Color.White);
+            using var pen = new Pen(Color.DarkSlateGray, 2);
+            g.DrawRectangle(pen, 4, 4, size - 8, size - 8);
+            using var font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            using var brush = new SolidBrush(Color.DarkSlateGray);
+            var format = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center
+            };
+            g.DrawString("QR Offline\nCheck URL", font, brush, new RectangleF(8, 8, size - 16, size - 16), format);
+            return fallback;
         }
 
         public async Task<CustomerMilestoneInfo> GetReadOnlyMilestoneAsync(
@@ -121,7 +197,7 @@ namespace Kapeccino_test
                             return result;
                         }
 
-                        string parsedName = ExtractJsonString(json, "name");
+                        string? parsedName = ExtractJsonString(json, "name");
                         int? parsedStamps = ExtractJsonInt(json, "stamps");
 
                         if (!string.IsNullOrWhiteSpace(parsedName))
@@ -154,7 +230,7 @@ namespace Kapeccino_test
             return stamps;
         }
 
-        private static string ExtractJsonString(string json, string propertyName)
+        private static string? ExtractJsonString(string json, string propertyName)
         {
             Match match = Regex.Match(json, $"\"{Regex.Escape(propertyName)}\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
             if (!match.Success)

@@ -1,3 +1,6 @@
+using System;
+using System.Windows.Forms;
+
 namespace Kapeccino_test;
 
 internal static class Program
@@ -7,6 +10,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-        Application.Run(new MainForm());
+
+        var store = new LoyaltyStore();
+        Application.Run(new LoginForm(store));
     }
 }

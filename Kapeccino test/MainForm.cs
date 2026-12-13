@@ -13,10 +13,10 @@ public sealed class MainForm : Form
 {
     private const string DefaultMilestoneBaseUrl = "https://sambandico781-a11y.github.io/Kapeccino-Adventure-Htmlver/";
 
-    private readonly LoyaltyStore _store = new();
+    private readonly LoyaltyStore _store;
     private readonly MilestoneQrHelper _milestoneQrHelper;
     private readonly SupabaseCustomerSync _supabaseSync = new();
-    private LoyaltyAccount? _currentUser;
+    private readonly LoyaltyAccount? _currentUser;
     private LoyaltyAccount? _activeLoyaltyCard;
 
     // Top navigation bar controls
@@ -31,16 +31,6 @@ public sealed class MainForm : Form
     // Main content container
     private readonly Panel _contentHost = new();
 
-    // View 1: Log In / Sign In
-    private readonly Panel _loginView = new();
-    private readonly TextBox _loginUsernameBox = new();
-    private readonly TextBox _loginSecretBox = new();
-    private readonly Label _loginStatusLabel = new();
-    private readonly TextBox _signupNameBox = new();
-    private readonly TextBox _signupUsernameBox = new();
-    private readonly TextBox _signupPinBox = new();
-    private readonly Label _signupStatusLabel = new();
-
     // View 2: Milestone & Rewards
     private readonly Panel _milestoneView = new();
     private readonly Label _cardOwnerLabel = new();
@@ -51,6 +41,7 @@ public sealed class MainForm : Form
     private readonly PictureBox _qrPictureBox = new();
     private readonly TextBox _milestoneUrlBox = new();
     private readonly Label _qrStatusLabel = new();
+    private readonly Button _copyQrBtn = new();
 
     // View 3: Admin Control
     private readonly Panel _adminView = new();
@@ -62,7 +53,18 @@ public sealed class MainForm : Form
     private readonly DataGridView _activityGrid = new();
 
     public MainForm()
+        : this(new LoyaltyStore(), null)
     {
+    }
+
+    public MainForm(LoyaltyStore store, LoyaltyAccount? currentUser)
+    {
+        _store = store;
+        _currentUser = currentUser;
+        _activeLoyaltyCard = currentUser?.Role == UserRole.Customer
+            ? currentUser
+            : _store.Data.Accounts.FirstOrDefault(a => a.Role == UserRole.Customer) ?? currentUser;
+
         Text = "Kapeccino's Adventure — Loyalty & Milestone System";
         MinimumSize = new Size(760, 560);
         Size = new Size(1060, 740);
@@ -77,15 +79,22 @@ public sealed class MainForm : Form
         };
 
         BuildShell();
-        BuildLoginView();
         BuildMilestoneView();
         BuildAdminView();
 
-        ShowView("login");
+        bool isAdmin = _currentUser?.Role == UserRole.Admin;
+        _sessionLabel.Text = _currentUser is null
+            ? "Guest session"
+            : $"Signed in: {_currentUser.DisplayName} ({_currentUser.Role})";
+        _navAdminBtn.Enabled = isAdmin;
+
+        ShowView(isAdmin ? "admin" : "milestone");
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        _qrPictureBox.Image?.Dispose();
+        _qrPictureBox.Image = null;
         _milestoneQrHelper.Dispose();
         _supabaseSync.Dispose();
         base.OnFormClosed(e);
@@ -127,7 +136,7 @@ public sealed class MainForm : Form
         _sessionLabel.Anchor = AnchorStyles.Left | AnchorStyles.None;
         _sessionLabel.Margin = new Padding(14, 0, 0, 0);
 
-        ConfigureNavButton(_navLoginBtn, "1. Log In / Sign In", () => ShowView("login"));
+        ConfigureNavButton(_navLoginBtn, "1. Log In / Sign Up", ReturnToLoginForm);
         ConfigureNavButton(_navMilestoneBtn, "2. Milestone & Rewards", () => ShowView("milestone"));
         ConfigureNavButton(_navAdminBtn, "3. Admin Control", () => ShowView("admin"));
 
@@ -148,6 +157,14 @@ public sealed class MainForm : Form
         Controls.Add(_checkerTop);
     }
 
+    private void ReturnToLoginForm()
+    {
+        Hide();
+        using var login = new LoginForm(_store);
+        login.ShowDialog();
+        Close();
+    }
+
     private void ConfigureNavButton(Button btn, string text, Action onClick)
     {
         btn.Text = text;
@@ -162,151 +179,6 @@ public sealed class MainForm : Form
         btn.ForeColor = CafeTheme.Espresso;
         btn.Cursor = Cursors.Hand;
         btn.Click += (_, _) => onClick();
-    }
-
-    private void BuildLoginView()
-    {
-        _loginView.Dock = DockStyle.Fill;
-        _loginView.BackColor = CafeTheme.CreamBackground;
-
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 2
-        };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-        layout.RowStyles.Add(new ColumnStyle(SizeType.Percent, 72f));
-        layout.RowStyles.Add(new ColumnStyle(SizeType.Percent, 28f));
-
-        // Left: Sign In card
-        var signInCard = CreateCardPanel();
-        signInCard.Margin = new Padding(0, 0, 10, 10);
-
-        var signInLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 7
-        };
-
-        var signInTitle = CreateSectionTitle("Log In / Sign In");
-        var userLbl = CreateFieldLabel("Username (e.g., maya, leo, barista, admin)");
-        StyleInput(_loginUsernameBox, false);
-
-        var passLbl = CreateFieldLabel("PIN or Password (e.g., 1234, staff, admin)");
-        StyleInput(_loginSecretBox, true);
-
-        var signInBtn = CreatePrimaryButton("Log In to Adventure");
-        signInBtn.Click += (_, _) => HandleLogin();
-
-        _loginStatusLabel.AutoSize = true;
-        _loginStatusLabel.ForeColor = CafeTheme.RibbonRed;
-        _loginStatusLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-
-        signInLayout.Controls.Add(signInTitle, 0, 0);
-        signInLayout.Controls.Add(userLbl, 0, 1);
-        signInLayout.Controls.Add(_loginUsernameBox, 0, 2);
-        signInLayout.Controls.Add(passLbl, 0, 3);
-        signInLayout.Controls.Add(_loginSecretBox, 0, 4);
-        signInLayout.Controls.Add(signInBtn, 0, 5);
-        signInLayout.Controls.Add(_loginStatusLabel, 0, 6);
-        signInCard.Controls.Add(signInLayout);
-
-        // Right: New Customer Sign Up card
-        var signUpCard = CreateCardPanel();
-        signUpCard.Margin = new Padding(10, 0, 0, 10);
-
-        var signUpLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 9
-        };
-
-        var signUpTitle = CreateSectionTitle("New Customer Sign Up");
-        var nameLbl = CreateFieldLabel("Full Name");
-        StyleInput(_signupNameBox, false);
-
-        var newUserLbl = CreateFieldLabel("Choose Username");
-        StyleInput(_signupUsernameBox, false);
-
-        var newPinLbl = CreateFieldLabel("Create PIN / Password");
-        StyleInput(_signupPinBox, true);
-
-        var signUpBtn = CreatePrimaryButton("Create Account & Open Milestones");
-        signUpBtn.Click += (_, _) => _ = HandleSignupAsync();
-
-        _signupStatusLabel.AutoSize = true;
-        _signupStatusLabel.ForeColor = CafeTheme.ClaimedSage;
-        _signupStatusLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-
-        signUpLayout.Controls.Add(signUpTitle, 0, 0);
-        signUpLayout.Controls.Add(nameLbl, 0, 1);
-        signUpLayout.Controls.Add(_signupNameBox, 0, 2);
-        signUpLayout.Controls.Add(newUserLbl, 0, 3);
-        signUpLayout.Controls.Add(_signupUsernameBox, 0, 4);
-        signUpLayout.Controls.Add(newPinLbl, 0, 5);
-        signUpLayout.Controls.Add(_signupPinBox, 0, 6);
-        signUpLayout.Controls.Add(signUpBtn, 0, 7);
-        signUpLayout.Controls.Add(_signupStatusLabel, 0, 8);
-        signUpCard.Controls.Add(signUpLayout);
-
-        // Bottom: Quick demo sign-in strip
-        var quickCard = CreateCardPanel();
-        quickCard.Margin = new Padding(0, 10, 0, 0);
-
-        var quickFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = true,
-            AutoScroll = true
-        };
-
-        var quickTitle = CreateSectionTitle("Quick Demo Accounts: ");
-        quickTitle.Margin = new Padding(0, 6, 12, 6);
-        quickFlow.Controls.Add(quickTitle);
-
-        quickFlow.Controls.Add(CreateQuickLoginButton("Customer: Maya (7/20)", "maya", "1234"));
-        quickFlow.Controls.Add(CreateQuickLoginButton("Customer: Leo (10/20)", "leo", "1234"));
-        quickFlow.Controls.Add(CreateQuickLoginButton("Staff: Camille", "barista", "staff"));
-        quickFlow.Controls.Add(CreateQuickLoginButton("Admin: Cafe Owner", "admin", "admin"));
-
-        quickCard.Controls.Add(quickFlow);
-
-        layout.Controls.Add(signInCard, 0, 0);
-        layout.Controls.Add(signUpCard, 1, 0);
-        layout.SetColumnSpan(quickCard, 2);
-        layout.Controls.Add(quickCard, 0, 1);
-
-        _loginView.Controls.Add(layout);
-        _contentHost.Controls.Add(_loginView);
-    }
-
-    private Button CreateQuickLoginButton(string label, string username, string secret)
-    {
-        var btn = new Button
-        {
-            Text = label,
-            AutoSize = true,
-            Padding = new Padding(10, 6, 10, 6),
-            Margin = new Padding(0, 0, 8, 8),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = CafeTheme.CaramelSoft,
-            ForeColor = CafeTheme.Espresso,
-            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-            Cursor = Cursors.Hand
-        };
-        btn.FlatAppearance.BorderColor = CafeTheme.Espresso;
-        btn.Click += (_, _) =>
-        {
-            _loginUsernameBox.Text = username;
-            _loginSecretBox.Text = secret;
-            HandleLogin();
-        };
-        return btn;
     }
 
     private void BuildMilestoneView()
@@ -488,8 +360,21 @@ public sealed class MainForm : Form
         _milestoneUrlBox.BackColor = CafeTheme.CardSurface;
         _milestoneUrlBox.ForeColor = CafeTheme.Espresso;
 
+        _copyQrBtn.Text = "Copy QR Image";
+        _copyQrBtn.AutoSize = true;
+        _copyQrBtn.Padding = new Padding(10, 5, 10, 5);
+        _copyQrBtn.Margin = new Padding(0, 6, 0, 0);
+        _copyQrBtn.FlatStyle = FlatStyle.Flat;
+        _copyQrBtn.FlatAppearance.BorderColor = CafeTheme.Espresso;
+        _copyQrBtn.BackColor = CafeTheme.CardSurface;
+        _copyQrBtn.ForeColor = CafeTheme.Espresso;
+        _copyQrBtn.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+        _copyQrBtn.Cursor = Cursors.Hand;
+        _copyQrBtn.Click += (_, _) => HandleCopyQrImage();
+
         qrMetaPanel.Controls.Add(_qrStatusLabel);
         qrMetaPanel.Controls.Add(_milestoneUrlBox);
+        qrMetaPanel.Controls.Add(_copyQrBtn);
 
         qrStrip.Controls.Add(_qrPictureBox, 0, 0);
         qrStrip.Controls.Add(qrMetaPanel, 1, 0);
@@ -503,6 +388,19 @@ public sealed class MainForm : Form
 
         _milestoneView.Controls.Add(layout);
         _contentHost.Controls.Add(_milestoneView);
+    }
+
+    private void HandleCopyQrImage()
+    {
+        if (_qrPictureBox.Image is null)
+        {
+            _qrStatusLabel.Text = "Customer QR View: No QR image to copy yet";
+            return;
+        }
+
+        using var copy = new Bitmap(_qrPictureBox.Image);
+        Clipboard.SetImage(copy);
+        _qrStatusLabel.Text = $"Customer QR View: QR copied to clipboard ({_activeLoyaltyCard?.DisplayName ?? "Customer"})";
     }
 
     private void SlotCell_Paint(object? sender, PaintEventArgs e)
@@ -605,6 +503,7 @@ public sealed class MainForm : Form
         {
             _store.Data.AllowStaffStampOverride = _permStampOverrideChk.Checked;
             _store.AddLog(ActorName(), "Permissions", $"Set AllowStaffStampOverride = {_permStampOverrideChk.Checked}");
+            _store.Save();
             RefreshActivityGrid();
         };
 
@@ -616,6 +515,7 @@ public sealed class MainForm : Form
         {
             _store.Data.AllowStaffRewardClaim = _permRewardClaimChk.Checked;
             _store.AddLog(ActorName(), "Permissions", $"Set AllowStaffRewardClaim = {_permRewardClaimChk.Checked}");
+            _store.Save();
             RefreshActivityGrid();
         };
 
@@ -654,6 +554,7 @@ public sealed class MainForm : Form
                 m.Slot = Math.Clamp(m.Slot, 1, 20);
             }
             _store.AddLog(ActorName(), "Milestones", "Updated milestone reward definitions.");
+            _store.Save();
             RefreshMilestoneView();
             RefreshActivityGrid();
         });
@@ -703,17 +604,19 @@ public sealed class MainForm : Form
 
     private void ShowView(string viewName)
     {
-        if (viewName == "admin" && _currentUser is null)
+        if (viewName == "admin" && _currentUser?.Role != UserRole.Admin)
         {
-            _loginStatusLabel.Text = "Please log in as Staff or Admin to open Admin Control.";
-            viewName = "login";
+            MessageBox.Show(
+                "Only Admin users can open 3. Admin Control.",
+                "Admin Access Required",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            viewName = "milestone";
         }
 
-        _loginView.Visible = viewName == "login";
         _milestoneView.Visible = viewName == "milestone";
         _adminView.Visible = viewName == "admin";
 
-        HighlightNav(_navLoginBtn, viewName == "login");
         HighlightNav(_navMilestoneBtn, viewName == "milestone");
         HighlightNav(_navAdminBtn, viewName == "admin");
 
@@ -736,83 +639,19 @@ public sealed class MainForm : Form
         btn.ForeColor = active ? Color.White : CafeTheme.Espresso;
     }
 
-    private void HandleLogin()
+    private async Task SyncCardToSupabaseAsync(LoyaltyAccount card)
     {
-        string user = _loginUsernameBox.Text.Trim().ToLowerInvariant();
-        string secret = _loginSecretBox.Text.Trim();
+        var (ok, error) = await _supabaseSync.UpsertCustomerAsync(
+            card.Username,
+            card.DisplayName,
+            card.Stamps);
 
-        var match = _store.Data.Accounts.FirstOrDefault(a =>
-            a.Username.Equals(user, StringComparison.OrdinalIgnoreCase) &&
-            a.PinOrPassword == secret);
-
-        if (match is null)
-        {
-            _loginStatusLabel.Text = "Invalid username or PIN/password.";
-            return;
-        }
-
-        _currentUser = match;
-        _activeLoyaltyCard = match.Role == UserRole.Customer
-            ? match
-            : _store.Data.Accounts.FirstOrDefault(a => a.Role == UserRole.Customer) ?? match;
-
-        _loginStatusLabel.Text = string.Empty;
-        _sessionLabel.Text = $"Signed in: {match.DisplayName} ({match.Role})";
-        _store.AddLog(match.DisplayName, _activeLoyaltyCard.DisplayName, "Signed into Kapeccino's Adventure.");
-
-        ShowView(match.Role == UserRole.Customer ? "milestone" : "admin");
-    }
-
-    private async Task HandleSignupAsync()
-    {
-        string name = _signupNameBox.Text.Trim();
-        string username = _signupUsernameBox.Text.Trim().ToLowerInvariant();
-        string pin = _signupPinBox.Text.Trim();
-
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(pin))
-        {
-            _signupStatusLabel.ForeColor = CafeTheme.RibbonRed;
-            _signupStatusLabel.Text = "Please fill in name, username, and PIN/password.";
-            return;
-        }
-
-        if (_store.Data.Accounts.Any(a => a.Username.Equals(username, StringComparison.OrdinalIgnoreCase)))
-        {
-            _signupStatusLabel.ForeColor = CafeTheme.RibbonRed;
-            _signupStatusLabel.Text = "That username is already taken.";
-            return;
-        }
-
-        var created = new LoyaltyAccount
-        {
-            Username = username,
-            DisplayName = name,
-            PinOrPassword = pin,
-            Role = UserRole.Customer,
-            Stamps = 0
-        };
-
-        _store.Data.Accounts.Add(created);
-        _currentUser = created;
-        _activeLoyaltyCard = created;
-        _store.AddLog(created.DisplayName, created.DisplayName, "Created new customer loyalty account.");
-
-        var (ok, error) = await _supabaseSync.UpsertCustomerAsync(created.Username, created.DisplayName, created.Stamps);
         if (!ok)
         {
-            _store.AddLog("SupabaseSync", created.DisplayName, $"Sign-up sync failed: {error}");
+            _store.AddLog("SupabaseSync", card.DisplayName, $"Stamp sync failed: {error}");
+            _store.Save();
+            RefreshActivityGrid();
         }
-
-        _signupNameBox.Clear();
-        _signupUsernameBox.Clear();
-        _signupPinBox.Clear();
-        _signupStatusLabel.ForeColor = CafeTheme.ClaimedSage;
-        _signupStatusLabel.Text = ok
-            ? $"Welcome, {created.DisplayName}! Account created & synced."
-            : $"Welcome, {created.DisplayName}! Created locally (Supabase sync pending).";
-        _sessionLabel.Text = $"Signed in: {created.DisplayName} (Customer)";
-
-        ShowView("milestone");
     }
 
     private async Task HandleAdvanceStampAsync()
@@ -823,310 +662,264 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (_currentUser is { Role: UserRole.Staff } && !_store.Data.AllowStaffStampOverride)
+        if (_currentUser?.Role == UserRole.Staff && !_store.Data.AllowStaffStampOverride)
         {
             MessageBox.Show(
-                "Staff stamp adjustment is currently disabled by Admin.",
+                "Staff stamp adjustments are currently disabled by Admin.",
                 "Permission Required",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
             return;
         }
 
-        if (_activeLoyaltyCard.Stamps >= 20)
-        {
-            MessageBox.Show(
-                "This loyalty card has already reached 20 / 20 stamps!",
-                "Card Complete",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            return;
-        }
+        _activeLoyaltyCard.Stamps = Math.Clamp(_activeLoyaltyCard.Stamps + 1, 0, 20);
+        _store.AddLog(ActorName(), _activeLoyaltyCard.DisplayName, $"Advanced stamp progress to {_activeLoyaltyCard.Stamps}/20.");
+        _store.Save();
 
-        _activeLoyaltyCard.Stamps++;
-        _store.AddLog(
-            ActorName(),
-            _activeLoyaltyCard.DisplayName,
-            $"Advanced progress to {_activeLoyaltyCard.Stamps} / 20 stamps.");
+            await SyncCardToSupabaseAsync(_activeLoyaltyCard);
 
-        await SyncCustomerStampsAsync(_activeLoyaltyCard);
-        RefreshMilestoneView();
-        RefreshActivityGrid();
-    }
-
-    private async Task SyncCustomerStampsAsync(LoyaltyAccount account)
-    {
-        var (ok, error) = await _supabaseSync.UpdateStampsAsync(account.Username, account.Stamps);
-        if (!ok)
-        {
-            var (upserted, upsertError) = await _supabaseSync.UpsertCustomerAsync(account.Username, account.DisplayName, account.Stamps);
-            if (!upserted)
-            {
-                _store.AddLog("SupabaseSync", account.DisplayName, $"Stamp sync failed: {error} | {upsertError}");
-            }
-        }
-    }
-
-    private void RefreshMilestoneView()
-    {
-        string ownerName = _activeLoyaltyCard?.DisplayName ?? "Guest";
-        int stamps = _activeLoyaltyCard?.Stamps ?? 0;
-
-        _cardOwnerLabel.Text = $"Loyalty Card: {ownerName}";
-        _cardCounterLabel.Text = $"Progress: {stamps} / 20 Stamps";
-        _slotsGrid.Refresh();
-
-        _rewardsFlow.Controls.Clear();
-        foreach (var reward in _store.Data.Milestones.OrderBy(m => m.Slot))
-        {
-            bool unlocked = stamps >= reward.Slot;
-            bool claimed = _activeLoyaltyCard?.ClaimedMilestones.Contains(reward.Slot) == true;
-
-            var tile = new Panel
-            {
-                Width = 225,
-                Height = 104,
-                Margin = new Padding(0, 0, 10, 10),
-                BackColor = claimed ? CafeTheme.WarmSand : (unlocked ? CafeTheme.CaramelSoft : CafeTheme.CardSurface),
-                BorderStyle = BorderStyle.FixedSingle
-            };
-
-            var titleLbl = new Label
-            {
-                Text = $"Slot {reward.Slot}: {reward.Title}",
-                Location = new Point(10, 8),
-                Size = new Size(202, 34),
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                ForeColor = CafeTheme.Espresso
-            };
-
-            string statusText = claimed ? "Claimed" : (unlocked ? "Unlocked — Ready!" : $"Locked ({reward.Slot - stamps} more)");
-            var statusLbl = new Label
-            {
-                Text = statusText,
-                Location = new Point(10, 42),
-                Size = new Size(202, 18),
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Italic),
-                ForeColor = claimed ? CafeTheme.ClaimedSage : (unlocked ? CafeTheme.RibbonRed : CafeTheme.EspressoLight)
-            };
-
-            var claimBtn = new Button
-            {
-                Text = claimed ? "Claimed ✓" : "Claim Reward",
-                Location = new Point(10, 64),
-                Size = new Size(110, 28),
-                Enabled = unlocked && !claimed && (_currentUser?.Role != UserRole.Staff || _store.Data.AllowStaffRewardClaim),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = claimed ? CafeTheme.ClaimedSage : CafeTheme.Caramel,
-                ForeColor = Color.White,
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand
-            };
-            claimBtn.FlatAppearance.BorderColor = CafeTheme.Espresso;
-            claimBtn.Click += (_, _) => HandleClaimReward(reward);
-
-            tile.Controls.Add(titleLbl);
-            tile.Controls.Add(statusLbl);
-            tile.Controls.Add(claimBtn);
-            _rewardsFlow.Controls.Add(tile);
-        }
-
-        _ = RefreshCustomerQrPassAsync();
-    }
-
-    private async Task RefreshCustomerQrPassAsync()
-    {
-        string customerKey = _activeLoyaltyCard?.Username ?? string.Empty;
-        string fallbackName = _activeLoyaltyCard?.DisplayName ?? "Guest";
-        int fallbackStamps = _activeLoyaltyCard?.Stamps ?? 0;
-
-        CustomerMilestoneInfo info = await _milestoneQrHelper.GetReadOnlyMilestoneAsync(
-            customerKey,
-            fallbackName,
-            fallbackStamps);
-
-        if (IsDisposed)
-        {
-            return;
-        }
-
-        _milestoneUrlBox.Text = info.MilestoneUrl;
-        _qrStatusLabel.Text = $"Customer QR View: {info.StatusText}";
-
-        if (!string.IsNullOrWhiteSpace(info.QrImageUrl))
-        {
-            _qrPictureBox.LoadAsync(info.QrImageUrl);
-        }
-        else
-        {
-            _qrPictureBox.Image = null;
-        }
-    }
-
-    private void HandleClaimReward(MilestoneReward reward)
-    {
-        if (_activeLoyaltyCard is null || _activeLoyaltyCard.Stamps < reward.Slot)
-        {
-            return;
-        }
-
-        if (!_activeLoyaltyCard.ClaimedMilestones.Contains(reward.Slot))
-        {
-            _activeLoyaltyCard.ClaimedMilestones.Add(reward.Slot);
-            _store.AddLog(
-                ActorName(),
-                _activeLoyaltyCard.DisplayName,
-                $"Claimed Slot {reward.Slot} reward: {reward.Title}.");
             RefreshMilestoneView();
+            RefreshLookupSummary();
             RefreshActivityGrid();
         }
-    }
 
-    private void RefreshAdminView()
-    {
-        var customers = _store.Data.Accounts.Where(a => a.Role == UserRole.Customer).ToList();
-        _customerLookupCombo.DataSource = null;
-        _customerLookupCombo.DisplayMember = nameof(LoyaltyAccount.DisplayName);
-        _customerLookupCombo.DataSource = customers;
-        RefreshLookupSummary();
-
-        _milestonesGrid.DataSource = null;
-        _milestonesGrid.DataSource = _store.Data.Milestones;
-
-        RefreshActivityGrid();
-    }
-
-    private LoyaltyAccount? GetSelectedCustomer() => _customerLookupCombo.SelectedItem as LoyaltyAccount;
-
-    private void RefreshLookupSummary()
-    {
-        if (GetSelectedCustomer() is { } cust)
+        private void RefreshMilestoneView()
         {
-            _lookupStampsLabel.Text = $"Customer: {cust.DisplayName} (@{cust.Username}) — {cust.Stamps} / 20 Stamps";
+            var card = _activeLoyaltyCard;
+            if (card is null)
+            {
+                _cardOwnerLabel.Text = "Loyalty Card: None";
+                _cardCounterLabel.Text = "Progress: 0 / 20 Stamps";
+                _qrStatusLabel.Text = "Customer QR View: No customer selected";
+                _milestoneUrlBox.Text = string.Empty;
+                return;
+            }
+
+            _cardOwnerLabel.Text = $"Loyalty Card: {card.DisplayName} (@{card.Username})";
+            _cardCounterLabel.Text = $"Progress: {card.Stamps} / 20 Stamps";
+
+            foreach (Control ctrl in _slotsGrid.Controls)
+            {
+                ctrl.Invalidate();
+            }
+
+            _rewardsFlow.Controls.Clear();
+            foreach (var reward in _store.Data.Milestones.OrderBy(m => m.Slot))
+            {
+                bool unlocked = card.Stamps >= reward.Slot;
+                bool claimed = card.ClaimedMilestones.Contains(reward.Slot);
+
+                var badgeBtn = new Button
+                {
+                    Text = claimed
+                        ? $"Slot {reward.Slot}: {reward.Title} (Claimed)"
+                        : unlocked
+                            ? $"Slot {reward.Slot}: {reward.Title} (Claim)"
+                            : $"Slot {reward.Slot}: {reward.Title} ({card.Stamps}/{reward.Slot})",
+                    AutoSize = true,
+                    Padding = new Padding(10, 6, 10, 6),
+                    Margin = new Padding(0, 0, 8, 8),
+                    FlatStyle = FlatStyle.Flat,
+                    Enabled = unlocked && !claimed && (_currentUser?.Role != UserRole.Staff || _store.Data.AllowStaffRewardClaim),
+                    BackColor = claimed
+                        ? CafeTheme.ClaimedSage
+                        : unlocked
+                            ? CafeTheme.CaramelSoft
+                            : CafeTheme.WarmSand,
+                    ForeColor = CafeTheme.Espresso,
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    Cursor = Cursors.Hand
+                };
+
+                int targetSlot = reward.Slot;
+                string rewardTitle = reward.Title;
+                badgeBtn.Click += async (_, _) =>
+                {
+                    if (!card.ClaimedMilestones.Contains(targetSlot))
+                    {
+                        card.ClaimedMilestones.Add(targetSlot);
+                        _store.AddLog(ActorName(), card.DisplayName, $"Claimed Slot {targetSlot} reward: {rewardTitle}.");
+                        _store.Save();
+                        await SyncCardToSupabaseAsync(card);
+                        RefreshMilestoneView();
+                        RefreshActivityGrid();
+                    }
+                };
+
+                _rewardsFlow.Controls.Add(badgeBtn);
+            }
+
+            // Keep one permanent customer URL (?id=...) so refreshing pulls live updates from Supabase
+            string milestoneUrl = _milestoneQrHelper.BuildMilestoneUrl(card.Username);
+            _milestoneUrlBox.Text = milestoneUrl;
+
+            var oldImage = _qrPictureBox.Image;
+            _qrPictureBox.Image = _milestoneQrHelper.GenerateQrBitmap(milestoneUrl);
+            oldImage?.Dispose();
+            _qrStatusLabel.Text = $"Customer QR View: {card.DisplayName} ({card.Stamps}/20 stamps)";
         }
-        else
+
+        private void RefreshAdminView()
         {
-            _lookupStampsLabel.Text = "No customer selected.";
+            var customers = _store.Data.Accounts
+                .Where(a => a.Role == UserRole.Customer)
+                .ToList();
+
+            var previouslySelected = GetSelectedCustomer()?.Username;
+            _customerLookupCombo.DataSource = null;
+            _customerLookupCombo.DisplayMember = nameof(LoyaltyAccount.DisplayName);
+            _customerLookupCombo.DataSource = customers;
+
+            if (!string.IsNullOrWhiteSpace(previouslySelected))
+            {
+                int idx = customers.FindIndex(c => c.Username.Equals(previouslySelected, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0)
+                {
+                    _customerLookupCombo.SelectedIndex = idx;
+                }
+            }
+
+            _permStampOverrideChk.Checked = _store.Data.AllowStaffStampOverride;
+            _permRewardClaimChk.Checked = _store.Data.AllowStaffRewardClaim;
+
+            _milestonesGrid.DataSource = null;
+            _milestonesGrid.DataSource = _store.Data.Milestones;
+
+            RefreshLookupSummary();
+            RefreshActivityGrid();
         }
-    }
 
-    private async Task AdjustSelectedCustomerStampsAsync(int delta)
-    {
-        if (GetSelectedCustomer() is not { } cust)
+        private void RefreshLookupSummary()
         {
-            return;
+            if (GetSelectedCustomer() is { } cust)
+            {
+                _lookupStampsLabel.Text = $"{cust.DisplayName} (@{cust.Username}): {cust.Stamps} / 20 stamps";
+            }
+            else
+            {
+                _lookupStampsLabel.Text = "No customer account selected.";
+            }
         }
 
-        cust.Stamps = Math.Clamp(cust.Stamps + delta, 0, 20);
-        _store.AddLog(ActorName(), cust.DisplayName, $"Adjusted stamps by {delta:+#;-#;0} to {cust.Stamps} / 20.");
-        await SyncCustomerStampsAsync(cust);
-
-        if (_activeLoyaltyCard == cust)
+        private async Task AdjustSelectedCustomerStampsAsync(int delta)
         {
-            RefreshMilestoneView();
+            if (GetSelectedCustomer() is not { } cust)
+            {
+                return;
+            }
+
+            cust.Stamps = Math.Clamp(cust.Stamps + delta, 0, 20);
+            if (_activeLoyaltyCard?.Username == cust.Username)
+            {
+                RefreshMilestoneView();
+            }
+
+            _store.AddLog(ActorName(), cust.DisplayName, $"Adjusted stamps by {delta:+0;-0;0} -> {cust.Stamps}/20.");
+            _store.Save();
+            await SyncCardToSupabaseAsync(cust);
+            RefreshLookupSummary();
+            RefreshActivityGrid();
         }
-        RefreshLookupSummary();
-        RefreshActivityGrid();
-    }
 
-    private async Task ResetSelectedCustomerStampsAsync()
-    {
-        if (GetSelectedCustomer() is not { } cust)
+        private async Task ResetSelectedCustomerStampsAsync()
         {
-            return;
+            if (GetSelectedCustomer() is not { } cust)
+            {
+                return;
+            }
+
+            cust.Stamps = 0;
+            cust.ClaimedMilestones.Clear();
+            if (_activeLoyaltyCard?.Username == cust.Username)
+            {
+                RefreshMilestoneView();
+            }
+
+            _store.AddLog(ActorName(), cust.DisplayName, "Reset loyalty card to 0/20 stamps.");
+            _store.Save();
+            await SyncCardToSupabaseAsync(cust);
+            RefreshLookupSummary();
+            RefreshActivityGrid();
         }
 
-        cust.Stamps = 0;
-        cust.ClaimedMilestones.Clear();
-        _store.AddLog(ActorName(), cust.DisplayName, "Reset loyalty card to 0 / 20 stamps.");
-        await SyncCustomerStampsAsync(cust);
+        private LoyaltyAccount? GetSelectedCustomer() => _customerLookupCombo.SelectedItem as LoyaltyAccount;
 
-        if (_activeLoyaltyCard == cust)
+        private string ActorName() => _currentUser?.DisplayName ?? "Guest";
+
+        private static Panel CreateCardPanel() => new()
         {
-            RefreshMilestoneView();
-        }
-        RefreshLookupSummary();
-        RefreshActivityGrid();
-    }
-
-    private void RefreshActivityGrid()
-    {
-        _activityGrid.DataSource = null;
-        _activityGrid.DataSource = _store.Data.Logs.ToList();
-    }
-
-    private string ActorName() => _currentUser?.DisplayName ?? "System";
-
-    private static Panel CreateCardPanel() => new()
-    {
-        Dock = DockStyle.Fill,
-        BackColor = CafeTheme.CardSurface,
-        Padding = new Padding(14),
-        BorderStyle = BorderStyle.FixedSingle
-    };
-
-    private static Label CreateSectionTitle(string text) => new()
-    {
-        Text = text,
-        AutoSize = true,
-        Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
-        ForeColor = CafeTheme.Espresso,
-        Margin = new Padding(0, 0, 0, 6)
-    };
-
-    private static Label CreateFieldLabel(string text) => new()
-    {
-        Text = text,
-        AutoSize = true,
-        Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-        ForeColor = CafeTheme.EspressoLight,
-        Margin = new Padding(0, 6, 0, 2)
-    };
-
-    private static void StyleInput(TextBox box, bool isPassword)
-    {
-        box.Dock = DockStyle.Top;
-        box.Font = new Font("Segoe UI", 9.5f);
-        box.BackColor = Color.White;
-        box.ForeColor = CafeTheme.Espresso;
-        box.UseSystemPasswordChar = isPassword;
-        box.Margin = new Padding(0, 0, 0, 6);
-    }
-
-    private static Button CreatePrimaryButton(string text)
-    {
-        var btn = new Button
-        {
-            Text = text,
-            Dock = DockStyle.Top,
-            Height = 36,
-            BackColor = CafeTheme.Caramel,
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-            Cursor = Cursors.Hand,
-            Margin = new Padding(0, 6, 0, 6)
+            Dock = DockStyle.Fill,
+            BackColor = CafeTheme.CardSurface,
+            Padding = new Padding(14)
         };
-        btn.FlatAppearance.BorderColor = CafeTheme.Espresso;
-        return btn;
-    }
 
-    private static Button CreateSmallActionButton(string text, Action onClick)
-    {
-        var btn = new Button
+        private static Label CreateSectionTitle(string text) => new()
         {
             Text = text,
-            AutoSize = true,
-            Padding = new Padding(10, 6, 10, 6),
-            Margin = new Padding(0, 4, 8, 4),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = CafeTheme.WarmSand,
+            Font = new Font("Segoe UI", 11f, FontStyle.Bold),
             ForeColor = CafeTheme.Espresso,
-            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-            Cursor = Cursors.Hand
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 8)
         };
-        btn.FlatAppearance.BorderColor = CafeTheme.Espresso;
-        btn.Click += (_, _) => onClick();
-        return btn;
+
+        private static Label CreateFieldLabel(string text) => new()
+        {
+            Text = text,
+            Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+            ForeColor = CafeTheme.Espresso,
+            AutoSize = true,
+            Margin = new Padding(0, 6, 0, 2)
+        };
+
+        private static void StyleInput(TextBox box, bool isPassword)
+        {
+            box.Dock = DockStyle.Fill;
+            box.Font = new Font("Segoe UI", 10f);
+            box.BackColor = CafeTheme.CreamBackground;
+            box.ForeColor = CafeTheme.Espresso;
+            box.UseSystemPasswordChar = isPassword;
+        }
+
+        private static Button CreatePrimaryButton(string text)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                Dock = DockStyle.Fill,
+                Height = 38,
+                Margin = new Padding(0, 10, 0, 4),
+                BackColor = CafeTheme.Espresso,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            return btn;
+        }
+
+        private static Button CreateSmallActionButton(string text, Action onClick)  
+        {
+            var btn = new Button
+            {
+                Text = text,
+                AutoSize = true,
+                Padding = new Padding(10, 6, 10, 6),
+                Margin = new Padding(0, 0, 8, 8),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = CafeTheme.WarmSand,
+                ForeColor = CafeTheme.Espresso,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderColor = CafeTheme.Espresso;
+            btn.Click += (_, _) => onClick();
+            return btn;
+        }
+
+        private void RefreshActivityGrid()
+        {
+            _activityGrid.DataSource = null;
+            _activityGrid.DataSource = _store.Data.Logs.ToList();
+        }
     }
-}
